@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>物料管理 - WMS</title>
+    <link href="{{ url_for('static', filename='bootstrap.min.css') }}" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+    <div class="container">
+        <a class="navbar-brand" href="/">WMS 仓库管理</a>
+        <div class="collapse navbar-collapse">
+            <ul class="navbar-nav me-auto">
+                <li class="nav-item"><a class="nav-link" href="/">库存总览</a></li>
+                <li class="nav-item"><a class="nav-link active" href="/materials">物料对照表管理</a></li>
+                <li class="nav-item"><a class="nav-link" href="/history">历史记录</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <div class="row">
+        <!-- 左侧：添加表单 -->
+        <div class="col-md-4">
+            <!-- 1. 批量导入 -->
+            <div class="card mb-4 border-primary">
+                <div class="card-header bg-primary text-white"><strong>Excel 批量导入</strong></div>
+                <div class="card-body">
+                    <form action="/upload_excel" method="post" enctype="multipart/form-data">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted">Excel格式：空 | 编号 | 名称 | 类型 | 安全库存</label>
+                            <input type="file" name="file" class="form-control" accept=".xlsx, .xls" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">上传并导入</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 2. 单个添加 -->
+            <div class="card">
+                <div class="card-header bg-light"><strong>新建单个物料</strong></div>
+                <div class="card-body">
+                    <form method="post">
+                        <div class="mb-3">
+                            <label class="form-label">物料编号 (唯一)</label>
+                            <input type="text" name="code" class="form-control" required placeholder="例如: M001">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">物料名称</label>
+                            <input type="text" name="name" class="form-control" required placeholder="例如: 螺丝钉">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">物料类型</label>
+                            <input type="text" name="category" class="form-control" required placeholder="例如: 五金">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">安全库存预警值</label>
+                            <input type="number" name="safety_stock" class="form-control" value="10" required>
+                        </div>
+                        <button type="submit" class="btn btn-success w-100">添加物料</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧：列表 -->
+        <div class="col-md-8">
+            <div class="card shadow">
+                <div class="card-header">物料对照表列表</div>
+                <div class="card-body">
+                    <table class="table table-striped align-middle">
+                        <thead>
+                            <tr>
+                                <th>编号</th>
+                                <th>名称</th>
+                                <th>类型</th>
+                                <th>安全库存</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in materials %}
+                            <tr>
+                                <td>{{ m.code }}</td>
+                                <td>{{ m.name }}</td>
+                                <td>{{ m.category }}</td>
+                                <td><span class="badge bg-info text-dark">{{ m.safety_stock }}</span></td>
+                                <td>
+                                    <button class="btn btn-sm btn-outline-primary" 
+                                            onclick="openEditModal('{{m.code}}', '{{m.name}}', '{{m.category}}', '{{m.safety_stock}}')">
+                                        修改
+                                    </button>
+                                    <a href="/delete_material/{{m.code}}" 
+                                       class="btn btn-sm btn-outline-danger"
+                                       onclick="return confirm('确定要删除物料 {{m.name}} 吗？删除后无法恢复！');">
+                                       删除
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 修改物料模态框 -->
+<div class="modal fade" id="editModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form action="/update_material" method="post">
+                <div class="modal-header">
+                    <h5 class="modal-title">修改物料信息</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <!-- 隐藏的原始编号 -->
+                    <input type="hidden" name="original_code" id="editOriginalCode">
+
+                    <div class="mb-3">
+                        <label class="form-label">物料编号</label>
+                        <input type="text" name="code" class="form-control" id="editCodeDisplay" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">物料名称</label>
+                        <input type="text" name="name" id="editName" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">物料类型</label>
+                        <input type="text" name="category" id="editCategory" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">安全库存预警值</label>
+                        <input type="number" name="safety_stock" id="editSafetyStock" class="form-control" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">保存修改</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='bootstrap.bundle.min.js') }}"></script>
+<script>
+    function openEditModal(code, name, category, safetyStock) {
+        // 将表格中的数据填充到模态框的输入框中
+        document.getElementById('editOriginalCode').value = code;
+        document.getElementById('editCodeDisplay').value = code;
+        document.getElementById('editName').value = name;
+        document.getElementById('editCategory').value = category;
+        document.getElementById('editSafetyStock').value = safetyStock;
+
+        // 显示模态框
+        new bootstrap.Modal(document.getElementById('editModal')).show();
+    }
+</script>
+</body>
+</html>

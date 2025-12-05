@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>历史记录 - WMS</title>
+    <link href="{{ url_for('static', filename='bootstrap.min.css') }}" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark bg-primary mb-4">
+    <div class="container">
+        <a class="navbar-brand" href="/">WMS 仓库管理</a>
+        <div class="collapse navbar-collapse">
+            <ul class="navbar-nav me-auto">
+                <li class="nav-item"><a class="nav-link" href="/">库存总览</a></li>
+                <li class="nav-item"><a class="nav-link" href="/materials">物料对照表管理</a></li>
+                <li class="nav-item"><a class="nav-link active" href="/history">历史记录</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<div class="container">
+    <div class="card">
+        <div class="card-header">操作历史记录 (流水账)</div>
+        <div class="card-body">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>时间</th>
+                        <th>物料编号</th>
+                        <th>物料名称</th>
+                        <th>动作</th>
+                        <th>变动数量</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in logs %}
+                    <tr>
+                        <td>{{ log.action_time }}</td>
+                        <td>{{ log.material_code }}</td>
+                        <td>{{ log.material_name }}</td>
+                        <td>
+                            {% if log.action_type == '入库' %}
+                                <span class="text-success">入库</span>
+                            {% elif log.action_type == '出库' %}
+                                <span class="text-warning">出库</span>
+                            {% elif log.action_type == '封库' %}
+                                <span class="text-danger">封库</span>
+                            {% else %}
+                                {{ log.action_type }}
+                            {% endif %}
+                        </td>
+                        <td>{{ log.quantity }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>仓库管理系统</title>
+    <link href="{{ url_for('static', filename='bootstrap.min.css') }}" rel="stylesheet">
+    <style>
+        .low-stock { background-color: #fff3cd !important; }
+        .locked-highlight { color: #dc3545; font-weight: bold; }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand navbar-dark bg-primary mb-4">
+    <div class="container">
+        <a class="navbar-brand" href="/">WMS 仓库管理</a>
+        <div class="navbar-collapse">
+            <ul class="navbar-nav me-auto flex-nowrap">
+                <li class="nav-item"><a class="nav-link active" href="/">库存总览</a></li>
+                <li class="nav-item"><a class="nav-link" href="/materials">物料对照表管理</a></li>
+                <li class="nav-item"><a class="nav-link" href="/history">历史记录</a></li>
+            </ul>
+            {% if request.remote_addr in ['127.0.0.1', '::1'] and shutdown_token %}
+            <form method="post" action="/shutdown" class="d-flex ms-auto" onsubmit="return confirm('确认停止服务并退出？');">
+                <input type="hidden" name="token" value="{{ shutdown_token }}">
+                <button type="submit" class="btn btn-danger btn-sm">退出服务</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+</nav>
+
+<div class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert alert-{{ category }} alert-dismissible fade show">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                </div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <form action="/" method="get" class="d-flex">
+                <input class="form-control me-2" type="search" name="query" placeholder="搜索编号、名称或类型" value="{{ search_query }}">
+                <button class="btn btn-outline-primary" type="submit">查询</button>
+                <a href="/" class="btn btn-outline-secondary ms-2">重置</a>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow">
+        <div class="card-body">
+            <table class="table table-hover align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>编号</th>
+                        <th>名称</th>
+                        <th>类型</th>
+                        <th>总库存</th>
+                        <th>封库库存</th>
+                        <th>可用库存</th>
+                        <th>安全库存</th>
+                        <th style="min-width: 220px;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in materials %}
+                    <tr class="{% if m.current_stock < m.safety_stock %}low-stock{% endif %}">
+                        <td>{{ m.code }}</td>
+                        <td>{{ m.name }}</td>
+                        <td>{{ m.category }}</td>
+                        <td><strong>{{ m.current_stock }}</strong></td>
+                        <td class="{% if m.locked_stock > 0 %}locked-highlight{% endif %}">{{ m.locked_stock }}</td>
+                        <td>
+                            <span class="badge {% if m.available_stock > 0 %}bg-success{% else %}bg-secondary{% endif %}">
+                                {{ m.available_stock }}
+                            </span>
+                        </td>
+                        <td>{{ m.safety_stock }}</td>
+                        <td>
+                            <!-- 出入库按钮 -->
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button class="btn btn-primary" onclick="openOpModal('in', '{{m.code}}', '{{m.name}}')">入库</button>
+                                <button class="btn btn-warning" onclick="openOpModal('out', '{{m.code}}', '{{m.name}}')">出库</button>
+                            </div>
+                            <!-- 封解库按钮 -->
+                            <div class="btn-group btn-group-sm ms-1" role="group">
+                                <button class="btn btn-outline-danger" onclick="openLockModal('lock', '{{m.code}}', '{{m.name}}', '{{m.available_stock}}')">封库</button>
+                                <button class="btn btn-outline-success" onclick="openLockModal('unlock', '{{m.code}}', '{{m.name}}', '{{m.locked_stock}}')">解封</button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- 1. 出入库模态框 -->
+<div class="modal fade" id="opModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form action="/operate" method="post">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="opModalTitle">操作</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="code" id="opModalCode">
+                    <input type="hidden" name="action" id="opModalAction">
+                    <input type="hidden" name="current_query" value="{{ search_query }}">
+                    <p>正在对 <strong id="opModalName"></strong> 进行<span id="opTypeText"></span>操作</p>
+                    <div class="mb-3">
+                        <label class="form-label">数量</label>
+                        <input type="number" name="quantity" class="form-control" required min="1">
+                        <div class="form-text" id="opHint"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">确认</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- 2. 封库/解封模态框 -->
+<div class="modal fade" id="lockModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form action="/lock_operate" method="post">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="lockModalTitle">状态变更</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="code" id="lockModalCode">
+                    <input type="hidden" name="action" id="lockModalAction">
+                    <input type="hidden" name="current_query" value="{{ search_query }}">
+                    <p>正在对 <strong id="lockModalName"></strong> 进行操作</p>
+                    <div class="alert alert-info py-1" id="lockInfo"></div>
+                    <div class="mb-3">
+                        <label class="form-label">数量</label>
+                        <input type="number" name="quantity" class="form-control" required min="1">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">确认</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='bootstrap.bundle.min.js') }}"></script>
+<script>
+    // 打开出入库弹窗
+    function openOpModal(type, code, name) {
+        document.getElementById('opModalCode').value = code;
+        document.getElementById('opModalName').innerText = name;
+        document.getElementById('opModalAction').value = type;
+        document.getElementById('opTypeText').innerText = type === 'in' ? "入库" : "出库";
+        document.getElementById('opModalTitle').innerText = type === 'in' ? "物料入库" : "物料出库";
+        
+        let hint = "";
+        if(type === 'out') hint = "提示：出库时将优先扣除【封库库存】";
+        document.getElementById('opHint').innerText = hint;
+
+        new bootstrap.Modal(document.getElementById('opModal')).show();
+    }
+
+    // 打开封解库弹窗
+    function openLockModal(type, code, name, limitInfo) {
+        document.getElementById('lockModalCode').value = code;
+        document.getElementById('lockModalName').innerText = name;
+        document.getElementById('lockModalAction').value = type;
+        
+        let title = "";
+        let info = "";
+        
+        if (type === 'lock') {
+            title = "封库操作";
+            info = "当前可用库存: " + limitInfo + " (不能超过此数量)";
+        } else {
+            title = "解封操作";
+            info = "当前已封库存: " + limitInfo + " (不能超过此数量)";
+        }
+        
+        document.getElementById('lockModalTitle').innerText = title;
+        document.getElementById('lockInfo').innerText = info;
+
+        new bootstrap.Modal(document.getElementById('lockModal')).show();
+    }
+</script>
+</body>
+</html>
